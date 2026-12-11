@@ -1,0 +1,3 @@
+Light Pollution Atlas 2025, David Lorenz - https://djlorenz.github.io/astronomy/lp/
+Artificial sky brightness at zenith from VIIRS nighttime lights (Earth Observation Group, Colorado School of Mines).
+Not the Bortle scale. Tiles x 34-45, y 21-28 (15W-45E, 35N-75N).

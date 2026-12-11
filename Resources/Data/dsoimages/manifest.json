@@ -1,0 +1,752 @@
+[
+  {
+    "file" : "M24.jpg",
+    "fov" : 3.2,
+    "id" : "M24"
+  },
+  {
+    "file" : "M25.jpg",
+    "fov" : 0.376,
+    "id" : "M25"
+  },
+  {
+    "file" : "M110.jpg",
+    "fov" : 0.4325,
+    "id" : "M110"
+  },
+  {
+    "file" : "M32.jpg",
+    "fov" : 0.2064,
+    "id" : "M32"
+  },
+  {
+    "file" : "M31.jpg",
+    "fov" : 4.7421,
+    "id" : "M31"
+  },
+  {
+    "file" : "M103.jpg",
+    "fov" : 0.15,
+    "id" : "M103"
+  },
+  {
+    "file" : "M33.jpg",
+    "fov" : 1.6557,
+    "id" : "M33"
+  },
+  {
+    "file" : "M74.jpg",
+    "fov" : 0.2637,
+    "id" : "M74"
+  },
+  {
+    "file" : "M76.jpg",
+    "fov" : 0.15,
+    "id" : "M76"
+  },
+  {
+    "file" : "M34.jpg",
+    "fov" : 0.6,
+    "id" : "M34"
+  },
+  {
+    "file" : "M77.jpg",
+    "fov" : 0.1629,
+    "id" : "M77"
+  },
+  {
+    "file" : "M79.jpg",
+    "fov" : 0.192,
+    "id" : "M79"
+  },
+  {
+    "file" : "M38.jpg",
+    "fov" : 0.256,
+    "id" : "M38"
+  },
+  {
+    "file" : "M1.jpg",
+    "fov" : 0.2133,
+    "id" : "M1"
+  },
+  {
+    "file" : "M36.jpg",
+    "fov" : 0.192,
+    "id" : "M36"
+  },
+  {
+    "file" : "M42.jpg",
+    "fov" : 2.4,
+    "id" : "M42"
+  },
+  {
+    "file" : "M43.jpg",
+    "fov" : 0.5333,
+    "id" : "M43"
+  },
+  {
+    "file" : "M78.jpg",
+    "fov" : 0.15,
+    "id" : "M78"
+  },
+  {
+    "file" : "M37.jpg",
+    "fov" : 0.304,
+    "id" : "M37"
+  },
+  {
+    "file" : "M35.jpg",
+    "fov" : 0.64,
+    "id" : "M35"
+  },
+  {
+    "file" : "M41.jpg",
+    "fov" : 0.32,
+    "id" : "M41"
+  },
+  {
+    "file" : "M50.jpg",
+    "fov" : 0.376,
+    "id" : "M50"
+  },
+  {
+    "file" : "M47.jpg",
+    "fov" : 0.528,
+    "id" : "M47"
+  },
+  {
+    "file" : "M46.jpg",
+    "fov" : 0.56,
+    "id" : "M46"
+  },
+  {
+    "file" : "M93.jpg",
+    "fov" : 0.4,
+    "id" : "M93"
+  },
+  {
+    "file" : "M48.jpg",
+    "fov" : 0.752,
+    "id" : "M48"
+  },
+  {
+    "file" : "M44.jpg",
+    "fov" : 2.896,
+    "id" : "M44"
+  },
+  {
+    "file" : "M67.jpg",
+    "fov" : 0.88,
+    "id" : "M67"
+  },
+  {
+    "file" : "M81.jpg",
+    "fov" : 0.5768,
+    "id" : "M81"
+  },
+  {
+    "file" : "M82.jpg",
+    "fov" : 0.2931,
+    "id" : "M82"
+  },
+  {
+    "file" : "M95.jpg",
+    "fov" : 0.1928,
+    "id" : "M95"
+  },
+  {
+    "file" : "M96.jpg",
+    "fov" : 0.2203,
+    "id" : "M96"
+  },
+  {
+    "file" : "M105.jpg",
+    "fov" : 0.15,
+    "id" : "M105"
+  },
+  {
+    "file" : "M108.jpg",
+    "fov" : 0.15,
+    "id" : "M108"
+  },
+  {
+    "file" : "M97.jpg",
+    "fov" : 0.15,
+    "id" : "M97"
+  },
+  {
+    "file" : "M65.jpg",
+    "fov" : 0.2037,
+    "id" : "M65"
+  },
+  {
+    "file" : "M66.jpg",
+    "fov" : 0.2741,
+    "id" : "M66"
+  },
+  {
+    "file" : "M109.jpg",
+    "fov" : 0.2152,
+    "id" : "M109"
+  },
+  {
+    "file" : "M98.jpg",
+    "fov" : 0.2944,
+    "id" : "M98"
+  },
+  {
+    "file" : "M99.jpg",
+    "fov" : 0.15,
+    "id" : "M99"
+  },
+  {
+    "file" : "M106.jpg",
+    "fov" : 0.4528,
+    "id" : "M106"
+  },
+  {
+    "file" : "M61.jpg",
+    "fov" : 0.1837,
+    "id" : "M61"
+  },
+  {
+    "file" : "M100.jpg",
+    "fov" : 0.1627,
+    "id" : "M100"
+  },
+  {
+    "file" : "M84.jpg",
+    "fov" : 0.1976,
+    "id" : "M84"
+  },
+  {
+    "file" : "M85.jpg",
+    "fov" : 0.1853,
+    "id" : "M85"
+  },
+  {
+    "file" : "M86.jpg",
+    "fov" : 0.3075,
+    "id" : "M86"
+  },
+  {
+    "file" : "M49.jpg",
+    "fov" : 0.2723,
+    "id" : "M49"
+  },
+  {
+    "file" : "M87.jpg",
+    "fov" : 0.1896,
+    "id" : "M87"
+  },
+  {
+    "file" : "M88.jpg",
+    "fov" : 0.2307,
+    "id" : "M88"
+  },
+  {
+    "file" : "M91.jpg",
+    "fov" : 0.15,
+    "id" : "M91"
+  },
+  {
+    "file" : "M89.jpg",
+    "fov" : 0.2168,
+    "id" : "M89"
+  },
+  {
+    "file" : "M90.jpg",
+    "fov" : 0.2432,
+    "id" : "M90"
+  },
+  {
+    "file" : "M58.jpg",
+    "fov" : 0.15,
+    "id" : "M58"
+  },
+  {
+    "file" : "M68.jpg",
+    "fov" : 0.176,
+    "id" : "M68"
+  },
+  {
+    "file" : "M104.jpg",
+    "fov" : 0.2253,
+    "id" : "M104"
+  },
+  {
+    "file" : "M59.jpg",
+    "fov" : 0.15,
+    "id" : "M59"
+  },
+  {
+    "file" : "M60.jpg",
+    "fov" : 0.1808,
+    "id" : "M60"
+  },
+  {
+    "file" : "M94.jpg",
+    "fov" : 0.2064,
+    "id" : "M94"
+  },
+  {
+    "file" : "M64.jpg",
+    "fov" : 0.2805,
+    "id" : "M64"
+  },
+  {
+    "file" : "M53.jpg",
+    "fov" : 0.24,
+    "id" : "M53"
+  },
+  {
+    "file" : "M63.jpg",
+    "fov" : 0.3155,
+    "id" : "M63"
+  },
+  {
+    "file" : "M51.jpg",
+    "fov" : 0.3656,
+    "id" : "M51"
+  },
+  {
+    "file" : "M83.jpg",
+    "fov" : 0.3629,
+    "id" : "M83"
+  },
+  {
+    "file" : "M3.jpg",
+    "fov" : 0.432,
+    "id" : "M3"
+  },
+  {
+    "file" : "M101.jpg",
+    "fov" : 0.6397,
+    "id" : "M101"
+  },
+  {
+    "file" : "M102.jpg",
+    "fov" : 0.1683,
+    "id" : "M102"
+  },
+  {
+    "file" : "M5.jpg",
+    "fov" : 0.4,
+    "id" : "M5"
+  },
+  {
+    "file" : "M80.jpg",
+    "fov" : 0.152,
+    "id" : "M80"
+  },
+  {
+    "file" : "M4.jpg",
+    "fov" : 0.752,
+    "id" : "M4"
+  },
+  {
+    "file" : "M107.jpg",
+    "fov" : 0.208,
+    "id" : "M107"
+  },
+  {
+    "file" : "M13.jpg",
+    "fov" : 0.44,
+    "id" : "M13"
+  },
+  {
+    "file" : "M12.jpg",
+    "fov" : 0.296,
+    "id" : "M12"
+  },
+  {
+    "file" : "M10.jpg",
+    "fov" : 0.248,
+    "id" : "M10"
+  },
+  {
+    "file" : "M62.jpg",
+    "fov" : 0.208,
+    "id" : "M62"
+  },
+  {
+    "file" : "M19.jpg",
+    "fov" : 0.2,
+    "id" : "M19"
+  },
+  {
+    "file" : "M9.jpg",
+    "fov" : 0.184,
+    "id" : "M9"
+  },
+  {
+    "file" : "M92.jpg",
+    "fov" : 0.384,
+    "id" : "M92"
+  },
+  {
+    "file" : "M14.jpg",
+    "fov" : 0.264,
+    "id" : "M14"
+  },
+  {
+    "file" : "M6.jpg",
+    "fov" : 0.416,
+    "id" : "M6"
+  },
+  {
+    "file" : "M7.jpg",
+    "fov" : 0.592,
+    "id" : "M7"
+  },
+  {
+    "file" : "M23.jpg",
+    "fov" : 0.448,
+    "id" : "M23"
+  },
+  {
+    "file" : "M20.jpg",
+    "fov" : 0.7467,
+    "id" : "M20"
+  },
+  {
+    "file" : "M8.jpg",
+    "fov" : 1.2,
+    "id" : "M8"
+  },
+  {
+    "file" : "M21.jpg",
+    "fov" : 0.16,
+    "id" : "M21"
+  },
+  {
+    "file" : "M16.jpg",
+    "fov" : 3.2,
+    "id" : "M16"
+  },
+  {
+    "file" : "M18.jpg",
+    "fov" : 0.16,
+    "id" : "M18"
+  },
+  {
+    "file" : "M17.jpg",
+    "fov" : 0.336,
+    "id" : "M17"
+  },
+  {
+    "file" : "M28.jpg",
+    "fov" : 0.15,
+    "id" : "M28"
+  },
+  {
+    "file" : "M69.jpg",
+    "fov" : 0.152,
+    "id" : "M69"
+  },
+  {
+    "file" : "M22.jpg",
+    "fov" : 0.336,
+    "id" : "M22"
+  },
+  {
+    "file" : "M70.jpg",
+    "fov" : 0.176,
+    "id" : "M70"
+  },
+  {
+    "file" : "M26.jpg",
+    "fov" : 0.16,
+    "id" : "M26"
+  },
+  {
+    "file" : "M11.jpg",
+    "fov" : 0.24,
+    "id" : "M11"
+  },
+  {
+    "file" : "M54.jpg",
+    "fov" : 0.15,
+    "id" : "M54"
+  },
+  {
+    "file" : "M57.jpg",
+    "fov" : 0.15,
+    "id" : "M57"
+  },
+  {
+    "file" : "M56.jpg",
+    "fov" : 0.1547,
+    "id" : "M56"
+  },
+  {
+    "file" : "M55.jpg",
+    "fov" : 0.32,
+    "id" : "M55"
+  },
+  {
+    "file" : "M71.jpg",
+    "fov" : 0.184,
+    "id" : "M71"
+  },
+  {
+    "file" : "M27.jpg",
+    "fov" : 0.1787,
+    "id" : "M27"
+  },
+  {
+    "file" : "M75.jpg",
+    "fov" : 0.15,
+    "id" : "M75"
+  },
+  {
+    "file" : "M29.jpg",
+    "fov" : 0.15,
+    "id" : "M29"
+  },
+  {
+    "file" : "M72.jpg",
+    "fov" : 0.15,
+    "id" : "M72"
+  },
+  {
+    "file" : "M73.jpg",
+    "fov" : 0.2133,
+    "id" : "M73"
+  },
+  {
+    "file" : "M15.jpg",
+    "fov" : 0.296,
+    "id" : "M15"
+  },
+  {
+    "file" : "M2.jpg",
+    "fov" : 0.224,
+    "id" : "M2"
+  },
+  {
+    "file" : "M39.jpg",
+    "fov" : 0.52,
+    "id" : "M39"
+  },
+  {
+    "file" : "M30.jpg",
+    "fov" : 0.24,
+    "id" : "M30"
+  },
+  {
+    "file" : "M52.jpg",
+    "fov" : 0.264,
+    "id" : "M52"
+  },
+  {
+    "file" : "M40.jpg",
+    "fov" : 0.2133,
+    "id" : "M40"
+  },
+  {
+    "file" : "M45.jpg",
+    "fov" : 4,
+    "id" : "M45"
+  },
+  {
+    "file" : "IC_405.jpg",
+    "fov" : 1.3333,
+    "id" : "IC 405"
+  },
+  {
+    "file" : "IC_434.jpg",
+    "fov" : 2.4,
+    "id" : "IC 434"
+  },
+  {
+    "file" : "IC_443.jpg",
+    "fov" : 1.3333,
+    "id" : "IC 443"
+  },
+  {
+    "file" : "IC_1396.jpg",
+    "fov" : 0.3733,
+    "id" : "IC 1396"
+  },
+  {
+    "file" : "IC_1805.jpg",
+    "fov" : 1.6,
+    "id" : "IC 1805"
+  },
+  {
+    "file" : "IC_1848.jpg",
+    "fov" : 1.0667,
+    "id" : "IC 1848"
+  },
+  {
+    "file" : "IC_5070.jpg",
+    "fov" : 1.6,
+    "id" : "IC 5070"
+  },
+  {
+    "file" : "IC_5146.jpg",
+    "fov" : 0.2667,
+    "id" : "IC 5146"
+  },
+  {
+    "file" : "NGC_253.jpg",
+    "fov" : 0.7144,
+    "id" : "NGC 253"
+  },
+  {
+    "file" : "NGC_281.jpg",
+    "fov" : 0.9333,
+    "id" : "NGC 281"
+  },
+  {
+    "file" : "NGC_457.jpg",
+    "fov" : 0.208,
+    "id" : "NGC 457"
+  },
+  {
+    "file" : "NGC_891.jpg",
+    "fov" : 0.3475,
+    "id" : "NGC 891"
+  },
+  {
+    "file" : "NGC_1499.jpg",
+    "fov" : 4.2667,
+    "id" : "NGC 1499"
+  },
+  {
+    "file" : "NGC_1909.jpg",
+    "fov" : 4.8,
+    "id" : "NGC 1909"
+  },
+  {
+    "file" : "NGC_2024.jpg",
+    "fov" : 0.8,
+    "id" : "NGC 2024"
+  },
+  {
+    "file" : "NGC_2174.jpg",
+    "fov" : 1.0667,
+    "id" : "NGC 2174"
+  },
+  {
+    "file" : "NGC_2237.jpg",
+    "fov" : 2.1333,
+    "id" : "NGC 2237"
+  },
+  {
+    "file" : "NGC_2261.jpg",
+    "fov" : 0.15,
+    "id" : "NGC 2261"
+  },
+  {
+    "file" : "NGC_2264.jpg",
+    "fov" : 0.304,
+    "id" : "NGC 2264"
+  },
+  {
+    "file" : "NGC_2392.jpg",
+    "fov" : 0.15,
+    "id" : "NGC 2392"
+  },
+  {
+    "file" : "NGC_4038.jpg",
+    "fov" : 0.15,
+    "id" : "NGC 4038"
+  },
+  {
+    "file" : "NGC_4565.jpg",
+    "fov" : 0.4467,
+    "id" : "NGC 4565"
+  },
+  {
+    "file" : "NGC_4631.jpg",
+    "fov" : 0.3853,
+    "id" : "NGC 4631"
+  },
+  {
+    "file" : "NGC_5128.jpg",
+    "fov" : 0.6901,
+    "id" : "NGC 5128"
+  },
+  {
+    "file" : "NGC_5139.jpg",
+    "fov" : 0.72,
+    "id" : "NGC 5139"
+  },
+  {
+    "file" : "NGC_6543.jpg",
+    "fov" : 0.15,
+    "id" : "NGC 6543"
+  },
+  {
+    "file" : "NGC_6822.jpg",
+    "fov" : 0.4635,
+    "id" : "NGC 6822"
+  },
+  {
+    "file" : "NGC_6888.jpg",
+    "fov" : 0.5333,
+    "id" : "NGC 6888"
+  },
+  {
+    "file" : "NGC_6946.jpg",
+    "fov" : 0.304,
+    "id" : "NGC 6946"
+  },
+  {
+    "file" : "NGC_6960.jpg",
+    "fov" : 5,
+    "id" : "NGC 6960"
+  },
+  {
+    "file" : "NGC_6992.jpg",
+    "fov" : 1.6,
+    "id" : "NGC 6992"
+  },
+  {
+    "file" : "NGC_7000.jpg",
+    "fov" : 3.2,
+    "id" : "NGC 7000"
+  },
+  {
+    "file" : "NGC_7009.jpg",
+    "fov" : 0.15,
+    "id" : "NGC 7009"
+  },
+  {
+    "file" : "NGC_7023.jpg",
+    "fov" : 0.2667,
+    "id" : "NGC 7023"
+  },
+  {
+    "file" : "NGC_7293.jpg",
+    "fov" : 0.4355,
+    "id" : "NGC 7293"
+  },
+  {
+    "file" : "NGC_7635.jpg",
+    "fov" : 0.4,
+    "id" : "NGC 7635"
+  },
+  {
+    "file" : "B033.jpg",
+    "fov" : 0.16,
+    "id" : "B033"
+  },
+  {
+    "file" : "C009.jpg",
+    "fov" : 1.3333,
+    "id" : "C009"
+  },
+  {
+    "file" : "C014.jpg",
+    "fov" : 1.3333,
+    "id" : "C014"
+  },
+  {
+    "file" : "HCG092.jpg",
+    "fov" : 0.15,
+    "id" : "HCG092"
+  }
+]
