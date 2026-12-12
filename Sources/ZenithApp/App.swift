@@ -119,6 +119,23 @@ enum DevHooks {
                 }
             }
         }
+        // ZENITH_SCROLL=<points>: scrolls the page's main scroll view down, to capture what is below the fold.
+        if let y = env["ZENITH_SCROLL"].flatMap(Double.init) {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(4))
+                @MainActor func all(_ v: NSView) -> [NSScrollView] {
+                    var found = v.subviews.flatMap(all)
+                    if let s = v as? NSScrollView { found.append(s) }
+                    return found
+                }
+                guard let root = NSApp.windows.first(where: { $0.isVisible })?.contentView,
+                      let sv = all(root).max(by: { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }) else { return }
+                let docH = sv.documentView?.frame.height ?? 0, viewH = sv.contentView.bounds.height
+                let top = sv.documentView?.isFlipped == false ? docH - viewH : 0
+                sv.contentView.scroll(to: NSPoint(x: 0, y: sv.documentView?.isFlipped == false ? top - y : min(y, max(0, docH - viewH))))
+                sv.reflectScrolledClipView(sv.contentView)
+            }
+        }
         if env["ZENITH_BENCH"] != nil { Task { @MainActor in try? await Task.sleep(for: .seconds(3)); SkyBench.live() } }
         if env["ZENITH_SETTINGS"] == "1" {
             Task { @MainActor in

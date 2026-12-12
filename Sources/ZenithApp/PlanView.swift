@@ -562,7 +562,7 @@ struct EventsList: View {
             Text(e.title).font(.system(size: TypeScale.body)).foregroundStyle(Color.soft).lineLimit(1)
             Spacer(minLength: 4)
             if let az = e.azimuth, e.kind != .solarNoon {
-                Text(Fmt.az(az)).font(.system(size: TypeScale.small)).monospacedDigit().foregroundStyle(Color.quiet)
+                AzNote(az: az)
             }
         }
         .frame(height: 25)
@@ -740,7 +740,7 @@ struct MoonBlock: View {
 
     private func moonRow(_ e: SkyEvent) -> some View {
         let when = Fmt.day(e.date, model.tz, "EEE") + " " + Fmt.time(e.date, model.tz)
-        return KV(label: e.kind == .moonrise ? "Sorge" : "Tramonta", value: when, note: e.azimuth.map { Fmt.az($0) })
+        return KV(label: e.kind == .moonrise ? "Sorge" : "Tramonta", value: when, noteAz: e.azimuth, valueWidth: 76)
     }
 
     /// Share of the astronomical night with the Moon up.
@@ -770,13 +770,20 @@ struct DirectionsMap: View {
             Annotation("", coordinate: place.coordinate) {
                 Circle().fill(Color.strong).frame(width: 8, height: 8).overlay(Circle().strokeBorder(Color.black.opacity(0.6), lineWidth: 1))
             }
-            ForEach(lines, id: \.0) { id, az, color, label in
+            ForEach(lines, id: \.0) { id, az, color, _ in
                 MapPolyline(coordinates: [place.coordinate, destination(az, km: 6)])
                     .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: id.hasPrefix("moon") ? [5, 4] : []))
-                Annotation("", coordinate: destination(az, km: 6.4)) {
-                    Text(label).font(.system(size: 10, weight: .semibold)).foregroundStyle(color)
-                        .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(Capsule().fill(Color.black.opacity(0.55)))
+            }
+            // Directions close together share one label, one line each, so the labels never pile up.
+            ForEach(labelGroups) { g in
+                Annotation("", coordinate: destination(g.az, km: 6.4)) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(Array(g.items.enumerated()), id: \.offset) { _, item in
+                            Text(item.label).font(.system(size: 10, weight: .semibold)).foregroundStyle(item.color)
+                        }
+                    }
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.55)))
                 }
             }
         }
@@ -812,6 +819,35 @@ struct DirectionsMap: View {
             }
         }
         return out
+    }
+
+    /// Labels of directions less than 12° apart, merged (in time order) and placed at their mean azimuth.
+    struct LabelGroup: Identifiable {
+        var id: String
+        var az: Double
+        var items: [(color: Color, label: String)]
+        var azs: [Double]
+    }
+
+    private var labelGroups: [LabelGroup] {
+        var groups: [LabelGroup] = []
+        for (id, az, color, label) in lines {
+            if let i = groups.firstIndex(where: { g in g.azs.contains { abs(Self.angle(az, $0)) < 12 } }) {
+                groups[i].items.append((color, label))
+                groups[i].azs.append(az)
+                let x = groups[i].azs.reduce(0) { $0 + sin($1 * deg) }, y = groups[i].azs.reduce(0) { $0 + cos($1 * deg) }
+                groups[i].az = (atan2(x, y) / deg + 360).truncatingRemainder(dividingBy: 360)
+            } else {
+                groups.append(LabelGroup(id: id, az: az, items: [(color, label)], azs: [az]))
+            }
+        }
+        return groups
+    }
+
+    private static func angle(_ a: Double, _ b: Double) -> Double {
+        var d = (a - b).truncatingRemainder(dividingBy: 360)
+        if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+        return d
     }
 
     /// The point `km` away along an azimuth (spherical Earth is plenty here).

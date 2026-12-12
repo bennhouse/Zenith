@@ -249,7 +249,8 @@ struct PlaceDetail: View {
                             .padding(.horizontal, 10).frame(height: 24).viewerCapsule()
                     }
                 }
-                .padding(12)
+                // Above the Maps logo and legal link, which MapKit draws in the bottom left corner.
+                .padding(.leading, 12).padding(.bottom, 38)
             }
             .overlay(alignment: .bottomTrailing) {
                 if showLight { LightLegend().padding(.trailing, 12).padding(.bottom, 40) }

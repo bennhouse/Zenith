@@ -280,14 +280,14 @@ private struct ObjectPage: View {
         let tz = place.tz
         return Block(title: "Quando") {
             VStack(spacing: 6) {
-                if let r = v.rise { KV(label: "Sorge", value: Fmt.time(r.0, tz, planned: AppModel.shared.date), note: Fmt.az(r.1)) }
-                if let c = v.culmination { KV(label: "Culmina", value: Fmt.time(c.date, tz, planned: AppModel.shared.date), note: "\(Fmt.deg(c.pos.alt)) · \(Compass.name(c.pos.az))") }
-                if let s = v.set { KV(label: "Tramonta", value: Fmt.time(s.0, tz, planned: AppModel.shared.date), note: Fmt.az(s.1)) }
+                if let r = v.rise { KV(label: "Sorge", value: Fmt.time(r.0, tz, planned: AppModel.shared.date), noteAz: r.1, valueWidth: 76) }
+                if let c = v.culmination { KV(label: "Culmina", value: Fmt.time(c.date, tz, planned: AppModel.shared.date), note: Fmt.deg(c.pos.alt), noteAz: c.pos.az, valueWidth: 76) }
+                if let s = v.set { KV(label: "Tramonta", value: Fmt.time(s.0, tz, planned: AppModel.shared.date), noteAz: s.1, valueWidth: 76) }
                 if v.rise == nil && v.set == nil {
                     KV(label: "Orizzonte", value: (v.culmination?.pos.alt ?? 0) > 0 ? "sempre sopra (circumpolare)" : "sempre sotto")
                 }
                 Hairline().padding(.vertical, 4)
-                if let b = v.best { KV(label: "Momento migliore", value: Fmt.time(b.date, tz), note: "\(Fmt.deg(b.pos.alt)) · \(Fmt.az(b.pos.az))") }
+                if let b = v.best { KV(label: "Momento migliore", value: Fmt.time(b.date, tz), note: Fmt.deg(b.pos.alt), noteAz: b.pos.az, valueWidth: 76) }
                 if v.visible.isEmpty {
                     KV(label: "Visibile nel buio", value: "no", note: "sopra \(Int(v.minAltitude))° con il Sole sotto \(Int(v.darkThreshold))°")
                 } else {

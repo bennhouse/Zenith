@@ -184,12 +184,18 @@ struct KV: View {
     let label: String
     let value: String
     var note: String? = nil
+    /// An azimuth as the note, in columns (degrees, then the compass point) so rows line up.
+    var noteAz: Double? = nil
+    /// A fixed width for the value, so the notes of rows with shorter values line up.
+    var valueWidth: CGFloat? = nil
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label).foregroundStyle(Color.soft)
             Spacer(minLength: 8)
             if let note { Text(note).foregroundStyle(Color.quiet).font(.system(size: TypeScale.small)) }
+            if let noteAz { AzNote(az: noteAz) }
             Text(value).foregroundStyle(Color.strong).monospacedDigit()
+                .frame(width: valueWidth, alignment: .trailing)
         }
         .font(.system(size: TypeScale.body))
     }

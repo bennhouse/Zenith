@@ -156,6 +156,14 @@ struct DomeCompass: View {
                 ctx.stroke(dim, with: .color(t.color.opacity(0.35)), style: style)
                 ctx.stroke(lit, with: .color(t.color), style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
             }
+            // The tracks too are kept clear of labels, so no time is written across a line.
+            var lineSpots: [CGRect] = []
+            for t in tracks {
+                for s in t.samples where s.pos.alt > -1 {
+                    let pt = point(s.pos.az, s.pos.alt)
+                    lineSpots.append(CGRect(x: pt.x - 2, y: pt.y - 2, width: 4, height: 4))
+                }
+            }
             let shown = markers.filter { $0.alt > -2 }
             for m in shown {
                 let pt = point(m.az, m.alt)
@@ -171,7 +179,7 @@ struct DomeCompass: View {
                 // Candidates: towards the centre first, above then below, then outwards, then further away.
                 let inward: CGFloat = pt.x > c.x ? -1 : 1
                 var candidates: [CGRect] = []
-                for dist in [CGFloat(10), 22] {
+                for dist in [CGFloat(10), 22, 34] {
                     for side in [inward, -inward] {
                         for dy in [-dist, dist - 2] {
                             let x = side > 0 ? pt.x + 6 : pt.x - 6 - size.width
@@ -180,7 +188,8 @@ struct DomeCompass: View {
                     }
                 }
                 let inside = CGRect(origin: .zero, size: sz)
-                let spot = candidates.first { r in inside.contains(r) && !taken.contains { $0.intersects(r) } } ?? candidates[0]
+                let free = { (r: CGRect, lines: Bool) in inside.contains(r) && !taken.contains { $0.intersects(r) } && (!lines || !lineSpots.contains { $0.intersects(r) }) }
+                let spot = candidates.first { free($0, true) } ?? candidates.first { free($0, false) } ?? candidates[0]
                 taken.append(spot.insetBy(dx: -2, dy: -1))
                 ctx.draw(t, in: spot)
             }

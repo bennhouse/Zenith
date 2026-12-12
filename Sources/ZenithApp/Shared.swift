@@ -121,6 +121,19 @@ struct Chip: View {
 // MARK: Fixed columns
 
 /// Widths of the readout's columns: values never move the text around them.
+/// An azimuth in two fixed columns: the degrees aligned on the right, the compass point on the left,
+/// so a list of them reads as a table ("105° ESE" over "132° SE").
+struct AzNote: View {
+    let az: Double
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("\(Int(az.rounded()) % 360)°").monospacedDigit().frame(width: 30, alignment: .trailing)
+            Text(Compass.name(az)).frame(width: 26, alignment: .leading)
+        }
+        .font(.system(size: TypeScale.small)).foregroundStyle(Color.quiet)
+    }
+}
+
 enum Col {
     static let value: CGFloat = 122
     static let alt: CGFloat = 52
