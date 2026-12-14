@@ -20,16 +20,17 @@ final class SkyCamera: ObservableObject {
     private func norm(_ a: Double) -> Double { let r = a.truncatingRemainder(dividingBy: 360); return r < 0 ? r + 360 : r }
     private func turn(_ a: Double) -> Double { var d = a.truncatingRemainder(dividingBy: 360); if d > 180 { d -= 360 }; if d < -180 { d += 360 }; return d }
 
-    // Every move glides at the display's rate: a jump to a direction, the wheel's zoom.
+    // Every move glides at the display's rate: a jump to a direction, the wheel's zoom, flick inertia.
     private var flight: (from: (Double, Double, Double), to: (Double, Double, Double), t0: Double, dur: Double)?
     private var zoomGoal: Double?
     private var zoomAnchor: (CGPoint, CGSize)?
+    private var coast: (vAz: Double, vAlt: Double)?
     private var lastTick = 0.0
     private lazy var ticker = Ticker { [weak self] in self?.tick() }
 
     /// Glides to a direction and field, the short way round.
     func fly(az: Double? = nil, alt: Double? = nil, fov: Double? = nil) {
-        zoomGoal = nil
+        zoomGoal = nil; coast = nil
         let dAz = turn((az ?? self.az) - self.az)
         let to = (self.az + dAz, min(max(alt ?? self.alt, -90), 90), min(max(fov ?? self.fov, Self.minFov), 180))
         let span = max(abs(dAz), abs(to.1 - self.alt), abs(log(to.2 / self.fov)) * 60)
@@ -40,11 +41,19 @@ final class SkyCamera: ObservableObject {
     }
 
     /// The pointer took the sky: any glide ends where it is.
-    func stop() { flight = nil; zoomGoal = nil }
+    func stop() { flight = nil; zoomGoal = nil; coast = nil }
+
+    /// Controlled momentum after a brisk drag release (skipped for slow/precise movements).
+    func glide(vAz: Double, vAlt: Double) {
+        guard !Motion.reduceMotion else { return }
+        flight = nil; zoomGoal = nil
+        coast = (vAz, vAlt)
+        start()
+    }
 
     /// Wheel and pinch: the field eases towards the goal and the point under the pointer stays put.
     func zoom(by factor: Double, at p: CGPoint, size: CGSize) {
-        flight = nil
+        flight = nil; coast = nil
         zoomGoal = min(max((zoomGoal ?? fov) * factor, Self.minFov), 180)
         zoomAnchor = (p, size)
         start()
@@ -80,9 +89,23 @@ final class SkyCamera: ObservableObject {
                 alt += before.alt - after.alt
             }
             clamp()
+        } else if var c = coast {
+            // Snappy exponential damping (tau = 0.14 s): natural momentum without feeling slippery.
+            let tau = 0.14
+            let decay = exp(-dt / tau)
+            let step = tau * (1 - decay)
+            az += c.vAz * step
+            alt += c.vAlt * step
+            c.vAz *= decay
+            c.vAlt *= decay
+            clamp()
+            if alt >= 89.99 || alt <= -89.99 { c.vAlt = 0 }
+            let eps = max(fov * 0.005, 0.02)
+            let horizSpeed = abs(c.vAz) * max(cos(alt * deg), 0.3)
+            coast = hypot(horizSpeed, c.vAlt) < eps ? nil : c
         }
         if Self.camLog { FileHandle.standardError.write(String(format: "CAM %.4f az %.3f alt %.3f fov %.3f\n", now, az, alt, fov).data(using: .utf8)!) }
-        if flight == nil && zoomGoal == nil { ticker.stop() }
+        if flight == nil && zoomGoal == nil && coast == nil { ticker.stop() }
     }
     private static let camLog = ProcessInfo.processInfo.environment["ZENITH_SKYLOG"] != nil
 }
@@ -102,6 +125,64 @@ final class Ticker: NSObject {
     }
     func stop() { link?.invalidate(); link = nil }
     @objc private func step() { action() }
+}
+
+/// Drives live progression of the sky clock while Cielo is visible.
+/// Runs at full display rate when fast-forwarding/rewinding, smoothly when zoomed in at 1×,
+/// and once per wall-clock second at wide field of view to keep CPU usage minimal.
+@MainActor
+final class SkyClock {
+    static let shared = SkyClock()
+    var active = false { didSet { sync() } }
+    var scrubbing = false { didSet { sync() } }
+    var editing = false { didSet { sync() } }
+    var viewportWidth: CGFloat = 1320
+    private var lastAdvance: Double = 0
+    private var lastSecond: Int = -1
+    private lazy var ticker = Ticker { [weak self] in self?.tick() }
+
+    func sync() {
+        let m = AppModel.shared
+        if active && !scrubbing && !editing && m.skyRate != 0 {
+            if !ticker.running {
+                lastAdvance = 0
+                lastSecond = -1
+                m.advanceSkyClock()
+            }
+            ticker.start()
+        } else {
+            ticker.stop()
+        }
+    }
+
+    private func tick() {
+        let m = AppModel.shared
+        guard active, !scrubbing, !editing, m.skyRate != 0 else { ticker.stop(); return }
+        let nowMono = CACurrentMediaTime()
+        let rate = abs(m.skyRate)
+        if rate > 1 {
+            lastAdvance = nowMono
+            m.advanceSkyClock()
+            return
+        }
+        // At 1× real time: Earth turns ~0.004178°/s. Smooth updates when zoomed in, 1 Hz when wide.
+        let pxPerSec = 0.004178 * Double(max(viewportWidth, 600)) / max(SkyCamera.shared.fov, SkyCamera.minFov)
+        if pxPerSec >= 1.5 {
+            let interval = max(1.0 / 30.0, min(0.25, 0.5 / pxPerSec))
+            if nowMono - lastAdvance >= interval {
+                lastAdvance = nowMono
+                m.advanceSkyClock()
+            }
+        } else {
+            let now = Date()
+            let sec = Int(floor(now.timeIntervalSince1970))
+            if sec != lastSecond {
+                lastSecond = sec
+                lastAdvance = nowMono
+                m.advanceSkyClock(at: now)
+            }
+        }
+    }
 }
 
 /// How much of each layer is showing, 0 to 1: layers fade in and out instead of popping.
@@ -219,7 +300,9 @@ struct SkyView: View {
     @ObservedObject private var fader = SkyFader.shared
     @ObservedObject private var photos = DSOPhotos.shared
     @State private var dragStart: (Double, Double)?
+    @State private var dragSamples: [(Double, CGSize)] = []
     @State private var hoverPoint: CGPoint?
+    @FocusState private var searching: Bool
 
     var body: some View {
         if let p = model.place {
@@ -238,7 +321,7 @@ struct SkyView: View {
 
                     VStack(spacing: 0) {
                         HStack(alignment: .top) {
-                            SkyToolbar().reserving("toolbar", in: $covered)
+                            SkyToolbar(searching: $searching).reserving("toolbar", in: $covered)
                             Spacer()
                             if let t = model.skySelection { SkyInfoPanel(target: t, moment: moment).reserving("info", in: $covered) }
                         }
@@ -250,13 +333,25 @@ struct SkyView: View {
                             Spacer()
                             Text("Campo \(Int(cam.fov.rounded()))°").font(.system(size: TypeScale.small)).monospacedDigit().foregroundStyle(Color.soft)
                                 .frame(width: 170, alignment: .trailing)
+                                .reserving("fov", in: $covered)
                         }
                     }
                     .padding(14)
                 }
                 .coordinateSpace(name: "sky")
                 .clipped()
-                .onAppear { fader.sync(model.state.sky); applyLook() }
+                .onAppear {
+                    fader.sync(model.state.sky)
+                    applyLook()
+                    SkyClock.shared.viewportWidth = g.size.width
+                    SkyClock.shared.active = true
+                }
+                .onDisappear {
+                    SkyTimeEditor.shared.commitAndClose()
+                    SkyClock.shared.active = false
+                }
+                .onChange(of: g.size.width) { _, w in SkyClock.shared.viewportWidth = w }
+                .onChange(of: model.skyRate) { SkyClock.shared.sync() }
                 .onChange(of: model.state.sky) { _, o in fader.sync(o) }
                 .onChange(of: model.skyLook?.0) { applyLook() }
                 .onChange(of: model.skyLook?.1) { applyLook() }
@@ -301,17 +396,61 @@ struct SkyView: View {
         }
     }
 
+    private func dismissInputs() {
+        searching = false
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        SkyTimeEditor.shared.commitAndClose()
+    }
+
     private func drag(_ size: CGSize) -> some Gesture {
         DragGesture(minimumDistance: 2)
             .onChanged { v in
-                if dragStart == nil { cam.stop(); dragStart = (cam.az, cam.alt) }
+                let now = CACurrentMediaTime()
+                if dragStart == nil {
+                    dismissInputs()
+                    cam.stop()
+                    dragStart = (cam.az, cam.alt)
+                    dragSamples = [(now, v.translation)]
+                } else {
+                    dragSamples.append((now, v.translation))
+                    // Keep only the last ~90 ms so release speed reflects the final gesture, not earlier motion.
+                    let cutoff = now - 0.09
+                    if let idx = dragSamples.firstIndex(where: { $0.0 >= cutoff }), idx > 0 {
+                        dragSamples.removeFirst(idx)
+                    }
+                }
                 guard let s = dragStart else { return }
                 let degPerPx = cam.fov / Double(size.width)
                 cam.az = s.0 - Double(v.translation.width) * degPerPx / max(cos(cam.alt * deg), 0.3)
                 cam.alt = s.1 + Double(v.translation.height) * degPerPx
                 cam.clamp()
             }
-            .onEnded { _ in dragStart = nil }
+            .onEnded { v in
+                let now = CACurrentMediaTime()
+                let samples = dragSamples
+                dragStart = nil
+                dragSamples = []
+                // Precision threshold: no inertia for short tweaks, pauses before release, or slow careful drags.
+                guard samples.count >= 3,
+                      let first = samples.first, let last = samples.last,
+                      now - last.0 < 0.06,
+                      hypot(v.translation.width, v.translation.height) >= 24 else { return }
+                let dt = last.0 - first.0
+                guard dt >= 0.012 else { return }
+                let vx = Double(last.1.width - first.1.width) / dt
+                let vy = Double(last.1.height - first.1.height) / dt
+                let speedPx = hypot(vx, vy)
+                let thresholdPx = 320.0
+                guard speedPx > thresholdPx else { return }
+                // Smooth ramp from 0 at thresholdPx to full gain at 650 pt/s, capped to keep flicks controlled.
+                let ramp = min(max((speedPx - thresholdPx) / 330.0, 0), 1)
+                let gain = ramp * ramp * (3 - 2 * ramp)
+                let scale = 0.75 * gain * min(speedPx, 1600.0) / speedPx
+                let degPerPx = cam.fov / Double(size.width)
+                let vAz = -(vx * scale) * degPerPx / max(cos(cam.alt * deg), 0.3)
+                let vAlt = (vy * scale) * degPerPx
+                cam.glide(vAz: vAz, vAlt: vAlt)
+            }
     }
 
     private func zoom(_ dy: CGFloat, at: CGPoint, size: CGSize) {
@@ -319,6 +458,11 @@ struct SkyView: View {
     }
 
     private func pick(at pt: CGPoint, size: CGSize, moment m: SkyMoment) {
+        cam.stop()
+        let wasSearching = searching
+        let recentlyDismissedTime = SkyTimeEditor.shared.active != nil || CACurrentMediaTime() - SkyTimeEditor.shared.lastClosedAt < 0.25
+        dismissInputs()
+        if wasSearching || recentlyDismissedTime { return }
         let proj = SkyProjector(az: cam.az, alt: cam.alt, fov: cam.fov, size: size)
         var best: (Target, CGFloat)?
         func consider(_ t: Target, _ v: Vec3, _ radius: CGFloat = 12) {
@@ -440,9 +584,12 @@ struct SkyCanvas: View {
         let mwAlpha = ((1 - af) + af * min(1, max(0, (-sun.alt - 8) / 10))) * fade.milkyWay
         if mwAlpha > 0.001 { drawMilkyWay(&ctx, proj, M, alpha: mwAlpha) }
 
-        // Grids.
-        if fade.grid > 0 { drawAltAzGrid(&ctx, proj, alpha: fade.grid) }
-        if fade.equatorial > 0 { drawEquatorialGrid(&ctx, proj, M, alpha: fade.equatorial) }
+        // Grids (and their border coordinate labels).
+        let groundOpaque = min(max(-cam.1 / 10, 0), 1) < 0.7
+        var gridLabels: [GridLabel] = []
+        if fade.grid > 0 { drawAltAzGrid(&ctx, proj, alpha: fade.grid, groundOpaque: groundOpaque, labels: &gridLabels) }
+        if fade.equatorial > 0 { drawEquatorialGrid(&ctx, proj, M, alpha: fade.equatorial, groundOpaque: groundOpaque, labels: &gridLabels) }
+        let placedGridLabels = GridLabel.layout(gridLabels, reserved: reserved, in: &ctx, size: size)
 
         // Constellations.
         if fade.constellations > 0 {
@@ -591,10 +738,18 @@ struct SkyCanvas: View {
         if let p = selectionPoint { disks.append(CGRect(x: p.x - 15, y: p.y - 15, width: 30, height: 30)) }
         // A dark halo keeps names readable on a bright sky: stronger as the Sun rises.
         let halo = 0.45 + af * (min(0.9, max(0.45, 0.45 + (sun.alt + 12) / 18 * 0.45)) - 0.45)
-        SkyLabel.place(labels, avoiding: disks, reserved: reserved, selected: selection?.id, halo: halo, in: &ctx, size: size)
+        SkyLabel.place(labels, avoiding: disks, reserved: reserved + placedGridLabels.map(\.1), selected: selection?.id, halo: halo, in: &ctx, size: size)
 
         // Ground: everything outside the horizon circle (the view never looks below the horizon).
         drawGround(&ctx, proj, size: size, sunAlt: sun.alt)
+
+        // Grid border labels, drawn over the sky edges after the ground so they stay crisp.
+        if !placedGridLabels.isEmpty {
+            ctx.drawLayer { layer in
+                layer.addFilter(.shadow(color: .black.opacity(max(halo, 0.75)), radius: 1.5))
+                for (r, rect) in placedGridLabels { layer.draw(r, in: rect) }
+            }
+        }
 
         // Selection.
         do {
@@ -750,41 +905,49 @@ struct SkyCanvas: View {
         }
     }
 
-    private func drawAltAzGrid(_ ctx: inout GraphicsContext, _ proj: SkyProjector, alpha: Double) {
+    private func drawAltAzGrid(_ ctx: inout GraphicsContext, _ proj: SkyProjector, alpha: Double, groundOpaque: Bool, labels: inout [GridLabel]) {
         var path = Path()
+        let labelCol = Color(red: 0.45, green: 0.82, blue: 0.62).opacity(0.85 * alpha)
+        let cardinals: [Int: String] = [0: "N", 45: "NE", 90: "E", 135: "SE", 180: "S", 225: "SO", 270: "O", 315: "NO"]
         for alt in stride(from: 10.0, to: 90, by: 10) {
-            var first = true
+            var pts: [CGPoint?] = []
+            pts.reserveCapacity(181)
             for az in stride(from: 0.0, through: 360, by: 2) {
-                guard let p = proj.project(Horizontal(alt: alt, az: az).vector) else { first = true; continue }
-                first ? path.move(to: p) : path.addLine(to: p); first = false
+                pts.append(proj.project(Horizontal(alt: alt, az: az).vector))
             }
+            GridLabel.trace(pts, into: &path, text: "\(Int(alt))°", color: labelCol, isParallel: true, proj: proj, groundOpaque: groundOpaque, labels: &labels)
         }
         for az in stride(from: 0.0, to: 360, by: 15) {
-            var first = true
+            var pts: [CGPoint?] = []
+            pts.reserveCapacity(46)
             for alt in stride(from: 0.0, through: 90, by: 2) {
-                guard let p = proj.project(Horizontal(alt: alt, az: az).vector) else { first = true; continue }
-                first ? path.move(to: p) : path.addLine(to: p); first = false
+                pts.append(proj.project(Horizontal(alt: alt, az: az).vector))
             }
+            GridLabel.trace(pts, into: &path, text: cardinals[Int(az)], color: labelCol, isParallel: false, proj: proj, groundOpaque: groundOpaque, labels: &labels)
         }
         ctx.stroke(path, with: .color(Color(red: 0.4, green: 0.75, blue: 0.55).opacity(0.25 * alpha)), lineWidth: 0.8)
     }
 
-    private func drawEquatorialGrid(_ ctx: inout GraphicsContext, _ proj: SkyProjector, _ M: Mat3, alpha: Double) {
+    private func drawEquatorialGrid(_ ctx: inout GraphicsContext, _ proj: SkyProjector, _ M: Mat3, alpha: Double, groundOpaque: Bool, labels: inout [GridLabel]) {
         var path = Path()
+        let labelCol = Color(red: 0.50, green: 0.72, blue: 1.0).opacity(0.85 * alpha)
         // Circles every 10°, and one at ±85° that closes the meridians around the poles (Polaris sits inside).
         for dec in Array(stride(from: -80.0, through: 80, by: 10)) + [-85, 85] {
-            var first = true
+            var pts: [CGPoint?] = []
+            pts.reserveCapacity(121)
             for ra in stride(from: 0.0, through: 360, by: 3) {
-                guard let p = proj.project(refracted(M.apply(Vec3(ra: ra, dec: dec)))) else { first = true; continue }
-                first ? path.move(to: p) : path.addLine(to: p); first = false
+                pts.append(proj.project(refracted(M.apply(Vec3(ra: ra, dec: dec)))))
             }
+            let text = dec > 0 ? "+\(Int(dec))°" : "\(Int(dec))°"
+            GridLabel.trace(pts, into: &path, text: text, color: labelCol, isParallel: true, proj: proj, groundOpaque: groundOpaque, labels: &labels)
         }
         for ra in stride(from: 0.0, to: 360, by: 15) {
-            var first = true
+            var pts: [CGPoint?] = []
+            pts.reserveCapacity(69)
             for dec in Array(stride(from: -85.0, through: 85, by: 2.5)) {
-                guard let p = proj.project(refracted(M.apply(Vec3(ra: ra, dec: dec)))) else { first = true; continue }
-                first ? path.move(to: p) : path.addLine(to: p); first = false
+                pts.append(proj.project(refracted(M.apply(Vec3(ra: ra, dec: dec)))))
             }
+            GridLabel.trace(pts, into: &path, text: "\(Int(ra / 15))h", color: labelCol, isParallel: false, proj: proj, groundOpaque: groundOpaque, labels: &labels)
         }
         ctx.stroke(path, with: .color(Color(red: 0.4, green: 0.6, blue: 0.95).opacity(0.22 * alpha)), lineWidth: 0.8)
     }
@@ -935,7 +1098,7 @@ struct SkyToolbar: View {
     @ObservedObject private var model = AppModel.shared
     @ObservedObject private var cam = SkyCamera.shared
     @State private var query = ""
-    @FocusState private var searching: Bool
+    @FocusState.Binding var searching: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1049,44 +1212,300 @@ struct SkyToolbar: View {
     }
 }
 
-/// Time controls: steps, now, and a strip of the night to drag through.
+/// Individual time segment editable via double-click in `SkyTimeBar`.
+enum TimeSegment: Int, CaseIterable {
+    case hour, minute, second
+    var maxValue: Int { self == .hour ? 23 : 59 }
+    var next: TimeSegment { TimeSegment(rawValue: (rawValue + 1) % 3)! }
+    var prev: TimeSegment { TimeSegment(rawValue: (rawValue + 2) % 3)! }
+    var helpText: String {
+        switch self {
+        case .hour: "Doppio clic per modificare l'ora"
+        case .minute: "Doppio clic per modificare i minuti"
+        case .second: "Doppio clic per modificare i secondi"
+        }
+    }
+}
+
+/// Handles double-click editing of HH, mm, ss segments with two-digit shift-in typing (0x -> xy).
+@MainActor
+final class SkyTimeEditor: ObservableObject {
+    static let shared = SkyTimeEditor()
+    @Published private(set) var active: TimeSegment?
+    @Published private(set) var draftValue: Int = 0
+    /// Bounding box of the clock digits in window coordinates (AppKit bottom-left origin) to detect outside clicks.
+    var clockWindowFrame: CGRect = .zero
+    private(set) var lastClosedAt: Double = 0
+
+    private var digitsEntered = 0
+    private var originalDate: Date?
+    private var monitor: Any?
+
+    func beginEditing(_ segment: TimeSegment) {
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        let m = AppModel.shared
+        if active == nil { originalDate = m.skyTime }
+        active = segment
+        digitsEntered = 0
+        draftValue = componentValue(segment, from: m.skyTime, tz: m.tz)
+        SkyClock.shared.editing = true
+        installMonitor()
+    }
+
+    func commitAndClose() {
+        guard active != nil else { return }
+        active = nil
+        digitsEntered = 0
+        originalDate = nil
+        lastClosedAt = CACurrentMediaTime()
+        removeMonitor()
+        SkyClock.shared.editing = false
+    }
+
+    func cancelAndClose() {
+        guard active != nil else { return }
+        if let orig = originalDate {
+            AppModel.shared.setSkyTime(orig, syncDate: true)
+        }
+        active = nil
+        digitsEntered = 0
+        originalDate = nil
+        lastClosedAt = CACurrentMediaTime()
+        removeMonitor()
+        SkyClock.shared.editing = false
+    }
+
+    private func switchSegment(_ segment: TimeSegment) {
+        let m = AppModel.shared
+        active = segment
+        digitsEntered = 0
+        draftValue = componentValue(segment, from: m.skyTime, tz: m.tz)
+    }
+
+    private func componentValue(_ seg: TimeSegment, from date: Date, tz: TimeZone) -> Int {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let c = cal.dateComponents([.hour, .minute, .second], from: date)
+        switch seg {
+        case .hour: return c.hour ?? 0
+        case .minute: return c.minute ?? 0
+        case .second: return c.second ?? 0
+        }
+    }
+
+    private func applyDraft() {
+        guard let seg = active else { return }
+        let m = AppModel.shared
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = m.tz
+        var c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: m.skyTime)
+        switch seg {
+        case .hour: c.hour = draftValue
+        case .minute: c.minute = draftValue
+        case .second: c.second = draftValue
+        }
+        if let d = cal.date(from: c) {
+            m.setSkyTime(d, syncDate: true)
+        }
+    }
+
+    private func installMonitor() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] e in
+            guard let self, let seg = self.active else { return e }
+            if e.type == .leftMouseDown {
+                if !self.clockWindowFrame.contains(e.locationInWindow) {
+                    self.commitAndClose()
+                }
+                return e
+            }
+            // KeyDown while editing a time segment.
+            if e.modifierFlags.intersection([.command, .control, .option]).isEmpty,
+               let ch = e.charactersIgnoringModifiers, ch.count == 1, let digit = Int(ch), digit >= 0, digit <= 9 {
+                if self.digitsEntered == 0 {
+                    // First key x: becomes 0x.
+                    self.draftValue = digit
+                    self.digitsEntered = 1
+                    self.applyDraft()
+                } else {
+                    // Second key y: becomes xy (clamped to valid range) and finishes editing.
+                    self.draftValue = min(self.draftValue * 10 + digit, seg.maxValue)
+                    self.digitsEntered = 2
+                    self.applyDraft()
+                    self.commitAndClose()
+                }
+                return nil
+            }
+            switch e.keyCode {
+            case 36, 76: // Return / Enter
+                self.commitAndClose()
+                return nil
+            case 53: // Escape
+                self.cancelAndClose()
+                return nil
+            case 51, 117: // Backspace / Forward Delete
+                self.draftValue = 0
+                self.digitsEntered = 0
+                self.applyDraft()
+                return nil
+            case 126: // Up arrow
+                self.draftValue = (self.draftValue + 1) % (seg.maxValue + 1)
+                self.digitsEntered = 0
+                self.applyDraft()
+                return nil
+            case 125: // Down arrow
+                self.draftValue = (self.draftValue + seg.maxValue) % (seg.maxValue + 1)
+                self.digitsEntered = 0
+                self.applyDraft()
+                return nil
+            case 124: // Right arrow
+                self.switchSegment(seg.next)
+                return nil
+            case 123: // Left arrow
+                self.switchSegment(seg.prev)
+                return nil
+            case 48: // Tab / Shift-Tab
+                self.switchSegment(e.modifierFlags.contains(.shift) ? seg.prev : seg.next)
+                return nil
+            default:
+                return nil
+            }
+        }
+    }
+
+    private func removeMonitor() {
+        if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+    }
+}
+
+/// Reports a SwiftUI view's frame in AppKit window coordinates (bottom-left origin).
+private struct WindowFrameReporter: NSViewRepresentable {
+    let onChange: (CGRect) -> Void
+    final class V: NSView {
+        var onChange: ((CGRect) -> Void)?
+        override func layout() { super.layout(); report() }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); report() }
+        func report() {
+            guard window != nil else { return }
+            onChange?(convert(bounds, to: nil))
+        }
+    }
+    func makeNSView(context: Context) -> V { let v = V(); v.onChange = onChange; return v }
+    func updateNSView(_ v: V, context: Context) { v.onChange = onChange; v.report() }
+}
+
+/// Time controls: day steps, double-click editable HH:mm:ss clock, live playback, now, and night scrubber.
 struct SkyTimeBar: View {
     @ObservedObject private var model = AppModel.shared
+    @ObservedObject private var editor = SkyTimeEditor.shared
+    @State private var hoverNow = false
+    @State private var hoverSegment: TimeSegment?
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 2) {
-                step("chevron.left.2", -86400, "-1 giorno")
-                step("chevron.left", -3600, "-1 ora")
-                step("minus", -600, "-10 minuti")
-                VStack(spacing: 0) {
-                    Text(Fmt.time(model.skyTime, model.tz)).font(.system(size: 17, weight: .semibold)).monospacedDigit().foregroundStyle(Color.strong)
-                    Text(Fmt.day(model.skyTime, model.tz, "EEE d MMM").capitalizedFirst).font(.system(size: TypeScale.micro)).foregroundStyle(Color.soft)
+                step("chevron.left", -86400, "-1 giorno")
+                VStack(spacing: 1) {
+                    editableClock
+                    HStack(spacing: 4) {
+                        Text(Fmt.day(model.skyTime, model.tz, "EEE d MMM").capitalizedFirst)
+                        if let badge = speedBadge {
+                            Text("·").foregroundStyle(Color.quiet)
+                            Text(badge).foregroundStyle(model.skyRate == 0 ? Color.caution : Color.strong)
+                        }
+                    }
+                    .font(.system(size: TypeScale.micro)).monospacedDigit().foregroundStyle(Color.soft)
                 }
-                .frame(width: 92)
-                step("plus", 600, "+10 minuti")
-                step("chevron.right", 3600, "+1 ora")
-                step("chevron.right.2", 86400, "+1 giorno")
-                Button("Adesso") { model.skyTime = Date(); model.date = Date() }
-                    .buttonStyle(.plain).font(.system(size: TypeScale.small, weight: .semibold)).foregroundStyle(Color.soft)
-                    .padding(.horizontal, 8).frame(height: 28).contentShape(Rectangle())
+                .frame(width: 124)
+                step("chevron.right", 86400, "+1 giorno")
+                Hairline(vertical: true).frame(height: 18).padding(.horizontal, 4)
+                IconButton(symbol: "backward.fill", size: 28, symbolSize: 10, active: model.skyRate < 0, label: "Rallenta / riavvolgi") {
+                    editor.commitAndClose()
+                    model.skySlower()
+                }
+                IconButton(symbol: model.skyRate == 0 ? "play.fill" : "pause.fill", size: 28, symbolSize: 10, active: model.skyRate == 0,
+                           label: model.skyRate == 0 ? "Riprendi il tempo (1×)" : "Metti in pausa") {
+                    editor.commitAndClose()
+                    model.toggleSkyPause()
+                }
+                IconButton(symbol: "forward.fill", size: 28, symbolSize: 10, active: model.skyRate > 1, label: "Accelera il tempo") {
+                    editor.commitAndClose()
+                    model.skyFaster()
+                }
+                nowButton
             }
-            NightScrubber().frame(width: 420, height: 16)
+            NightScrubber().frame(width: 362, height: 16)
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .floatingPanel()
     }
 
+    private var editableClock: some View {
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = model.tz
+        let c = cal.dateComponents([.hour, .minute, .second], from: model.skyTime)
+        let h = editor.active == .hour ? editor.draftValue : (c.hour ?? 0)
+        let m = editor.active == .minute ? editor.draftValue : (c.minute ?? 0)
+        let s = editor.active == .second ? editor.draftValue : (c.second ?? 0)
+        return HStack(spacing: 0) {
+            clockSegment(.hour, value: h)
+            Text(":").foregroundStyle(editor.active == nil ? Color.strong : Color.soft)
+            clockSegment(.minute, value: m)
+            Text(":").foregroundStyle(editor.active == nil ? Color.strong : Color.soft)
+            clockSegment(.second, value: s)
+        }
+        .font(.system(size: 16, weight: .semibold)).monospacedDigit()
+        .background(WindowFrameReporter { editor.clockWindowFrame = $0 })
+    }
+
+    private func clockSegment(_ seg: TimeSegment, value: Int) -> some View {
+        let editing = editor.active == seg
+        let hovered = hoverSegment == seg
+        return Text(String(format: "%02d", value))
+            .foregroundStyle(editing ? Color.white : Color.strong)
+            .padding(.horizontal, 1.5).padding(.vertical, 0.5)
+            .background(
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.white.opacity(editing ? 0.22 : hovered ? 0.09 : 0))
+                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .strokeBorder(editing ? Color.lineStrong : .clear, lineWidth: 1))
+            )
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { editor.beginEditing(seg) }
+            .onHover { h in withAnimation(Motion.hover) { hoverSegment = h ? seg : (hoverSegment == seg ? nil : hoverSegment) } }
+            .help(seg.helpText)
+    }
+
+    private var speedBadge: String? {
+        if model.skyRate == 0 { return "Pausa" }
+        if model.skyRate == 1 { return nil }
+        return "\(Int(model.skyRate))×"
+    }
+
+    private var nowButton: some View {
+        let live = model.isSkyLiveNow
+        return Button {
+            editor.commitAndClose()
+            model.skyNow()
+        } label: {
+            HStack(alignment: .center, spacing: 5) {
+                Circle()
+                    .fill(live ? Color.positive : Color.quiet.opacity(0.45))
+                    .frame(width: 5, height: 5)
+                Text("Adesso")
+            }
+            .font(.system(size: TypeScale.small, weight: .semibold))
+            .foregroundStyle(live || hoverNow ? Color.strong : Color.soft)
+            .padding(.leading, 9.5).padding(.trailing, 8.5).frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(hoverNow ? 0.10 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(Motion.hover) { hoverNow = h } }
+        .help(live ? "Tempo reale attivo" : "Torna all'ora attuale in tempo reale")
+    }
+
     private func step(_ symbol: String, _ s: TimeInterval, _ label: String) -> some View {
         IconButton(symbol: symbol, size: 28, symbolSize: 11, label: label) {
-            model.skyTime = model.skyTime.addingTimeInterval(s)
-            // Keep the planning day in step with the sky (the night belongs to the day it starts).
-            let mid = Planner.midday(model.skyTime.addingTimeInterval(-12 * 3600), tz: model.tz)
-            if Fmt.day(mid, model.tz, "yyyyMMdd") != Fmt.day(model.date, model.tz, "yyyyMMdd") {
-                let keep = model.skyTime
-                model.date = mid
-                model.skyTime = keep
-            }
+            editor.commitAndClose()
+            model.setSkyTime(model.skyTime.addingTimeInterval(s))
         }
     }
 }
@@ -1097,7 +1516,7 @@ struct NightScrubber: View {
 
     var body: some View {
         GeometryReader { g in
-            if let plan = model.dayPlan() {
+            if let plan = model.skyDayPlan() {
                 let span = plan.end.timeIntervalSince(plan.start)
                 ZStack(alignment: .leading) {
                     Canvas { ctx, sz in
@@ -1115,10 +1534,16 @@ struct NightScrubber: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                    let f = min(max(Double(v.location.x / g.size.width), 0), 1)
-                    model.skyTime = plan.start.addingTimeInterval(f * span)
-                })
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        SkyTimeEditor.shared.commitAndClose()
+                        SkyClock.shared.scrubbing = true
+                        let f = min(max(Double(v.location.x / g.size.width), 0), 1)
+                        model.setSkyTime(plan.start.addingTimeInterval(f * span), syncDate: false)
+                    }
+                    .onEnded { _ in
+                        SkyClock.shared.scrubbing = false
+                    })
                 .help("Trascina per muovere l'ora")
             }
         }
@@ -1182,6 +1607,138 @@ struct SkyInfoPanel: View {
         .padding(14)
         .frame(width: 260)
         .floatingPanel()
+    }
+}
+
+// MARK: Grid border labels
+
+/// A degree/hour label placed where a grid curve meets the viewport border (or on the ring itself
+/// when a closed altitude/declination circle lies completely inside the screen).
+struct GridLabel {
+    enum Edge: Int { case left, right, top, bottom, interior }
+    let text: String
+    let color: Color
+    let point: CGPoint
+    let edge: Edge
+    let isParallel: Bool
+    /// Fallback interior points when the primary candidate collides with a control or label.
+    var fallbacks: [CGPoint] = []
+
+    /// Appends a projected grid curve to `path` and collects its border-intersection labels (if `text != nil`).
+    static func trace(_ pts: [CGPoint?], into path: inout Path, text: String?, color: Color, isParallel: Bool,
+                      proj: SkyProjector, groundOpaque: Bool, labels: inout [GridLabel]) {
+        let size = proj.size
+        let w = size.width, h = size.height
+        let maxJump = max(w, h) * 2
+        var prev: CGPoint?
+        var lineHits: [CGPoint] = []
+        var visiblePts: [CGPoint] = []
+
+        func visibleAboveGround(_ p: CGPoint) -> Bool {
+            guard groundOpaque else { return true }
+            return Horizontal(proj.unproject(p)).alt >= -0.5
+        }
+
+        func addHit(_ hit: CGPoint, edge: Edge) {
+            guard let text, visibleAboveGround(hit) else { return }
+            guard !lineHits.contains(where: { hypot($0.x - hit.x, $0.y - hit.y) < 80 }) else { return }
+            lineHits.append(hit)
+            labels.append(GridLabel(text: text, color: color, point: hit, edge: edge, isParallel: isParallel))
+        }
+
+        for cur in pts {
+            guard let p = cur else { prev = nil; continue }
+            if let a = prev {
+                let jump = hypot(p.x - a.x, p.y - a.y)
+                if jump < maxJump {
+                    path.addLine(to: p)
+                    if text != nil {
+                        // Check crossings with the four screen borders.
+                        if (a.x < 0 && p.x >= 0) || (a.x >= 0 && p.x < 0) {
+                            let t = -a.x / (p.x - a.x)
+                            let y = a.y + (p.y - a.y) * t
+                            if y >= 0 && y <= h { addHit(CGPoint(x: 0, y: y), edge: .left) }
+                        }
+                        if (a.x <= w && p.x > w) || (a.x > w && p.x <= w) {
+                            let t = (w - a.x) / (p.x - a.x)
+                            let y = a.y + (p.y - a.y) * t
+                            if y >= 0 && y <= h { addHit(CGPoint(x: w, y: y), edge: .right) }
+                        }
+                        if (a.y < 0 && p.y >= 0) || (a.y >= 0 && p.y < 0) {
+                            let t = -a.y / (p.y - a.y)
+                            let x = a.x + (p.x - a.x) * t
+                            if x >= 0 && x <= w { addHit(CGPoint(x: x, y: 0), edge: .top) }
+                        }
+                        if (a.y <= h && p.y > h) || (a.y > h && p.y <= h) {
+                            let t = (h - a.y) / (p.y - a.y)
+                            let x = a.x + (p.x - a.x) * t
+                            if x >= 0 && x <= w { addHit(CGPoint(x: x, y: h), edge: .bottom) }
+                        }
+                    }
+                } else {
+                    path.move(to: p)
+                }
+            } else {
+                path.move(to: p)
+            }
+            if text != nil && isParallel && p.x > 16 && p.x < w - 16 && p.y > 16 && p.y < h - 16 && visibleAboveGround(p) {
+                visiblePts.append(p)
+            }
+            prev = p
+        }
+
+        // Closed circles or arcs entirely inside the viewport (e.g. around Zenith or Polaris)
+        // never cross a border, so place one neat label directly on the curve.
+        if let text, isParallel && lineHits.isEmpty && visiblePts.count >= 4 {
+            let top = visiblePts.min { $0.y < $1.y }!
+            let bottom = visiblePts.max { $0.y < $1.y }!
+            let right = visiblePts.max { $0.x < $1.x }!
+            let left = visiblePts.min { $0.x < $1.x }!
+            labels.append(GridLabel(text: text, color: color, point: top, edge: .interior, isParallel: true, fallbacks: [bottom, right, left]))
+        }
+    }
+
+    static func layout(_ labels: [GridLabel], reserved: [CGRect], in ctx: inout GraphicsContext, size: CGSize) -> [(GraphicsContext.ResolvedText, CGRect)] {
+        guard !labels.isEmpty else { return [] }
+        let inset: CGFloat = 6
+        let bounds = CGRect(origin: .zero, size: size)
+        // Border labels before interior ones; parallels (+60°) before meridians (15° / 4h).
+        let sorted = labels.sorted { a, b in
+            let ai = a.edge == .interior ? 1 : 0, bi = b.edge == .interior ? 1 : 0
+            if ai != bi { return ai < bi }
+            if a.isParallel != b.isParallel { return a.isParallel }
+            return a.edge.rawValue < b.edge.rawValue
+        }
+        var taken: [CGRect] = reserved.map { $0.insetBy(dx: -4, dy: -4) }
+        var placed: [(GraphicsContext.ResolvedText, CGRect)] = []
+
+        func rectFor(_ pt: CGPoint, edge: Edge, w: CGFloat, h: CGFloat) -> CGRect {
+            let clampX: (CGFloat) -> CGFloat = { min(max($0, inset), size.width - inset - w) }
+            let clampY: (CGFloat) -> CGFloat = { min(max($0, inset), size.height - inset - h) }
+            switch edge {
+            case .left: return CGRect(x: inset, y: clampY(pt.y - h / 2), width: w, height: h)
+            case .right: return CGRect(x: size.width - inset - w, y: clampY(pt.y - h / 2), width: w, height: h)
+            case .top: return CGRect(x: clampX(pt.x - w / 2), y: inset, width: w, height: h)
+            case .bottom: return CGRect(x: clampX(pt.x - w / 2), y: size.height - inset - h, width: w, height: h)
+            case .interior: return CGRect(x: clampX(pt.x - w / 2), y: clampY(pt.y - h - 2), width: w, height: h)
+            }
+        }
+
+        for l in sorted {
+            let r = ctx.resolve(Text(l.text).font(.system(size: 10, weight: .medium)).monospacedDigit().foregroundStyle(l.color))
+            let m = r.measure(in: CGSize(width: 120, height: 24))
+            let w = ceil(m.width), h = ceil(m.height)
+            let candidates = [l.point] + l.fallbacks
+            for pt in candidates {
+                let rect = rectFor(pt, edge: l.edge, w: w, h: h)
+                let padded = rect.insetBy(dx: -4, dy: -2)
+                guard bounds.contains(rect), !taken.contains(where: { $0.intersects(padded) }) else { continue }
+                taken.append(padded)
+                placed.append((r, rect))
+                break
+            }
+        }
+        return placed
     }
 }
 

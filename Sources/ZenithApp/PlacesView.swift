@@ -215,45 +215,52 @@ struct PlaceDetail: View {
     @State private var notes = ""
     @State private var comuneQuery = ""
     @State private var comuneResults: [String] = []
-    @AppStorage("zenith.lightOverlay") private var showLight = ProcessInfo.processInfo.environment["ZENITH_LIGHTMAP"] != nil
-    /// The point under the pointer, for the sky brightness readout.
-    @State private var hover: CLLocationCoordinate2D?
+    @AppStorage("zenith.mapOverlay") private var overlayRaw = ProcessInfo.processInfo.environment["ZENITH_TERRAINMAP"] != nil
+        ? MapOverlayMode.terrain.rawValue
+        : (ProcessInfo.processInfo.environment["ZENITH_LIGHTMAP"] != nil ? MapOverlayMode.light.rawValue : MapOverlayMode.none.rawValue)
+    /// Isolated hover state so mouse movement never invalidates `PlaceDetail` or calls `PlaceMap.updateNSView`.
+    @StateObject private var hoverState = MapHoverState()
+
+    private var overlayMode: MapOverlayMode {
+        get { MapOverlayMode(rawValue: overlayRaw) ?? .none }
+        nonmutating set { overlayRaw = newValue.rawValue }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            PlaceMap(placeID: place.id, coordinate: place.coordinate, showLight: showLight,
-                     onDoubleClick: { c in Task { await PlacesModel.shared.moveSelected(to: c) } },
-                     onHover: { hover = $0 })
+            PlaceMap(placeID: place.id, coordinate: place.coordinate, overlayMode: overlayMode, hoverState: hoverState,
+                     onDoubleClick: { c in Task { await PlacesModel.shared.moveSelected(to: c) } })
             .frame(maxHeight: .infinity)
             .overlay(alignment: .topLeading) {
-                Button { showLight.toggle() } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "moon.stars").font(.system(size: 11, weight: .medium)).frame(width: 14)
-                        Text("Inquinamento luminoso").font(.system(size: TypeScale.small, weight: .medium))
-                    }
-                    .foregroundStyle(showLight ? Color.strong : Color.soft)
-                    .padding(.horizontal, 11).frame(height: 26)
-                    .background(Capsule().fill(showLight ? Color.white.opacity(0.16) : Color.clear))
-                    .viewerCapsule()
+                VStack(alignment: .leading, spacing: 6) {
+                    overlayButton(
+                        mode: .light,
+                        symbol: "moon.stars",
+                        title: "Inquinamento luminoso",
+                        help: "Mostra la luminosità artificiale del cielo allo zenit (Light Pollution Atlas 2025)"
+                    )
+                    overlayButton(
+                        mode: .terrain,
+                        symbol: "mountain.2",
+                        title: "Esposizione e picchi",
+                        help: "Mostra l'apertura dell'orizzonte a 360° dai rilievi: bianco infossato, giallo esposto, rosso picco"
+                    )
                 }
-                .buttonStyle(.plain)
-                .help("Mostra la luminosità artificiale del cielo allo zenit (Light Pollution Atlas 2025)")
-                .padding(12)
+                // Below the map scale bar, which MapKit draws in the top left corner.
+                .padding(.leading, 12).padding(.top, 44)
             }
             .overlay(alignment: .bottomLeading) {
-                Group {
-                    if showLight {
-                        SkyUnderPointer(point: hover)
-                    } else {
-                        Text("Doppio clic sulla mappa per spostare il punto").font(.system(size: TypeScale.small)).foregroundStyle(Color.soft)
-                            .padding(.horizontal, 10).frame(height: 24).viewerCapsule()
+                VStack(alignment: .leading, spacing: 6) {
+                    MapPointerReadout(overlayMode: overlayMode, hoverState: hoverState)
+                    switch overlayMode {
+                    case .light: LightLegend().transition(.opacity)
+                    case .terrain: TerrainLegend().transition(.opacity)
+                    case .none: EmptyView()
                     }
                 }
+                .animation(Motion.standard, value: overlayMode)
                 // Above the Maps logo and legal link, which MapKit draws in the bottom left corner.
                 .padding(.leading, 12).padding(.bottom, 38)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if showLight { LightLegend().padding(.trailing, 12).padding(.bottom, 40) }
             }
             Hairline()
             HStack(alignment: .top, spacing: 36) {
@@ -322,6 +329,26 @@ struct PlaceDetail: View {
             name = place.name; notes = place.notes
             comuneQuery = place.locality ?? place.name
         }
+    }
+
+    private func overlayButton(mode: MapOverlayMode, symbol: String, title: String, help: String) -> some View {
+        let active = overlayMode == mode
+        return Button {
+            withAnimation(Motion.standard) {
+                overlayMode = active ? .none : mode
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 11, weight: .medium)).frame(width: 14)
+                Text(title).font(.system(size: TypeScale.small, weight: .medium))
+            }
+            .foregroundStyle(active ? Color.strong : Color.soft)
+            .padding(.horizontal, 11).frame(height: 26)
+            .background(Capsule().fill(active ? Color.white.opacity(0.16) : Color.clear))
+            .viewerCapsule()
+        }
+        .buttonStyle(.plain)
+        .help(help)
     }
 
     private func save() {

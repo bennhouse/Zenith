@@ -141,6 +141,11 @@ final class AppModel: ObservableObject {
     @Published var section: Section = .plan
     @Published var date: Date = Date() { didSet { if oldValue != date { dateChanged(from: oldValue) } } }
     @Published var skyTime: Date = Date()
+    /// Time multiplier in the sky view: 1 = live real time, 0 = paused, >1 or <0 = fast-forward / rewind.
+    @Published var skyRate: Double = 1
+    private var skyAnchorReal: Date = Date()
+    private var skyAnchorSky: Date = Date()
+    private var suppressDateSync = false
     @Published var target: Target?
     @Published var hoverTime: Date?
     @Published var state = Persisted() { didSet { scheduleSave() } }
@@ -235,11 +240,19 @@ final class AppModel: ObservableObject {
         if state.selected == p.id { state.selected = state.places.first?.id }
     }
 
-    // MARK: Date
+    // MARK: Date & Sky clock
+
+    static let skySpeeds: [Double] = [-3600, -600, -60, -10, -1, 1, 10, 60, 600, 3600]
 
     private func dateChanged(from old: Date) {
-        // The sky keeps the clock time and moves to the new day.
-        skyTime = skyTime.addingTimeInterval(date.timeIntervalSince(old))
+        guard !suppressDateSync else { return }
+        // The sky keeps the clock time and moves to the new calendar day.
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: old), to: cal.startOfDay(for: date)).day ?? 0
+        guard days != 0 else { return }
+        if let shifted = cal.date(byAdding: .day, value: days, to: skyTime) {
+            setSkyTime(shifted, syncDate: false)
+        }
     }
 
     var tz: TimeZone { place?.tz ?? .current }
@@ -249,11 +262,88 @@ final class AppModel: ObservableObject {
         date = cal.date(byAdding: .day, value: n, to: date) ?? date
     }
 
-    func today() { date = Date(); skyTime = Date() }
+    func today() {
+        let now = Date()
+        suppressDateSync = true
+        date = now
+        suppressDateSync = false
+        skyAnchorReal = now
+        skyAnchorSky = now
+        skyTime = now
+        skyRate = 1
+    }
 
     var isToday: Bool {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
         return cal.isDate(date, inSameDayAs: Date())
+    }
+
+    /// Sets the sky clock to `d`, re-anchoring live progression, and optionally keeps the planning day in sync.
+    func setSkyTime(_ d: Date, syncDate: Bool = true) {
+        skyAnchorReal = Date()
+        skyAnchorSky = d
+        skyTime = d
+        if syncDate { syncPlanningDay(to: d) }
+    }
+
+    /// Jumps the sky clock to the exact current moment and resumes live 1× time.
+    func skyNow() {
+        let now = Date()
+        skyAnchorReal = now
+        skyAnchorSky = now
+        skyRate = 1
+        skyTime = now
+        syncPlanningDay(to: now)
+    }
+
+    /// Changes the playback speed (0 = paused, 1 = live, ±10..±3600 = accelerated) without jumping the clock.
+    func setSkyRate(_ rate: Double) {
+        let now = Date()
+        if skyRate != 0 {
+            let current = skyAnchorSky.addingTimeInterval(now.timeIntervalSince(skyAnchorReal) * skyRate)
+            skyAnchorSky = current
+            skyTime = current
+        } else {
+            skyAnchorSky = skyTime
+        }
+        skyAnchorReal = now
+        skyRate = rate
+    }
+
+    func toggleSkyPause() {
+        setSkyRate(skyRate == 0 ? 1 : 0)
+    }
+
+    func skyFaster() {
+        if skyRate == 0 { setSkyRate(10); return }
+        if let next = Self.skySpeeds.first(where: { $0 > skyRate }) { setSkyRate(next) }
+    }
+
+    func skySlower() {
+        if skyRate == 0 { setSkyRate(-10); return }
+        if let prev = Self.skySpeeds.last(where: { $0 < skyRate }) { setSkyRate(prev) }
+    }
+
+    /// Advances `skyTime` from its wall-clock anchor when running.
+    func advanceSkyClock(at now: Date = Date()) {
+        guard skyRate != 0 else { return }
+        let next = skyAnchorSky.addingTimeInterval(now.timeIntervalSince(skyAnchorReal) * skyRate)
+        skyTime = next
+        syncPlanningDay(to: next)
+    }
+
+    var isSkyLiveNow: Bool {
+        skyRate == 1 && abs(skyTime.timeIntervalSinceNow) < 2.5
+    }
+
+    /// Keeps `date` aligned with the noon-to-noon night containing `t` without shifting `skyTime`.
+    private func syncPlanningDay(to t: Date) {
+        let mid = Planner.midday(t.addingTimeInterval(-12 * 3600), tz: tz)
+        if Fmt.day(mid, tz, "yyyyMMdd") != Fmt.day(date, tz, "yyyyMMdd") {
+            suppressDateSync = true
+            date = mid
+            suppressDateSync = false
+        }
     }
 
     // MARK: Weather
@@ -351,7 +441,7 @@ final class AppModel: ObservableObject {
     func showInSky(_ t: Target, at time: Date? = nil) {
         guard let p = place else { return }
         let when = time ?? NightVisibility(target: t, observer: p.observer, night: date, tz: p.tz, minAltitude: state.minAltitude).best?.date ?? skyTime
-        skyTime = when
+        setSkyTime(when, syncDate: true)
         let h = t.horizontal(SkyMoment(date: when, observer: p.observer))
         skyLook = (h.az, max(h.alt, 15))
         skySelection = t
@@ -369,6 +459,10 @@ func copyToPasteboard(_ s: String) {
 enum Fmt {
     static func time(_ d: Date, _ tz: TimeZone) -> String {
         let f = DateFormatter(); f.locale = Locale(identifier: "it_IT"); f.timeZone = tz; f.dateFormat = "HH:mm"
+        return f.string(from: d)
+    }
+    static func timeWithSeconds(_ d: Date, _ tz: TimeZone) -> String {
+        let f = DateFormatter(); f.locale = Locale(identifier: "it_IT"); f.timeZone = tz; f.dateFormat = "HH:mm:ss"
         return f.string(from: d)
     }
     /// "20:00" on the planned day, "sab 10:42" on another day (the plan runs from noon to noon).
@@ -413,14 +507,15 @@ struct DayPlan {
 }
 
 extension AppModel {
-    func dayPlan() -> DayPlan? {
+    func dayPlan(for dayDate: Date? = nil) -> DayPlan? {
         guard let p = place else { return nil }
-        let key = "\(p.latitude),\(p.longitude),\(p.elevation),\(p.timeZone),\(Fmt.day(date, p.tz, "yyyy-MM-dd"))"
+        let targetDate = dayDate ?? date
+        let key = "\(p.latitude),\(p.longitude),\(p.elevation),\(p.timeZone),\(Fmt.day(targetDate, p.tz, "yyyy-MM-dd"))"
         if let c = DayPlanCache.shared.plan, c.key == key { return c }
         let tz = p.tz, o = p.observer
-        let start = Planner.midday(date, tz: tz)
+        let start = Planner.midday(targetDate, tz: tz)
         // Events from the morning of the day to the next morning.
-        let morning = Planner.startOfDay(date, tz: tz).addingTimeInterval(3 * 3600)
+        let morning = Planner.startOfDay(targetDate, tz: tz).addingTimeInterval(3 * 3600)
         let end = start.addingTimeInterval(86400)
         let plan = DayPlan(
             key: key, start: start, end: end,
@@ -432,6 +527,11 @@ extension AppModel {
             phases: Planner.moonPhases(after: start.addingTimeInterval(-3 * 86400), count: 6))
         DayPlanCache.shared.plan = plan
         return plan
+    }
+
+    /// The noon-to-noon DayPlan containing `skyTime` (so the scrubber always holds the current moment).
+    func skyDayPlan() -> DayPlan? {
+        dayPlan(for: Planner.midday(skyTime.addingTimeInterval(-12 * 3600), tz: tz))
     }
 }
 

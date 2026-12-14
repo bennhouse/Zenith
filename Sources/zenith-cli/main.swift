@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import ZenithCore
 
 // zenith-cli selftest [Tests/Fixtures]   compare with Skyfield/DE421 and parse the saved ilMeteo pages
@@ -149,6 +151,108 @@ func selftest(_ dir: URL) {
             check(abs(b.sqm - sqm) < 0.001 && b.zoneName == zone, "light pollution at \(name)")
         }
         check(lp.brightness(latitude: 40.7, longitude: -74.0) == nil, "outside the region: no value")
+    }
+
+    // Terrain 360° horizon openness: verify valley < slope < plain < hill < peak, and flat sea = transparent.
+    do {
+        let pad = 40
+        let side = TerrainOpenness.tileSide
+        let fullW = side + 2 * pad
+        let cx = side / 2 + pad, cy = side / 2 + pad
+        func grid(_ f: (Double, Double) -> Double) -> [Float] {
+            var out = [Float](repeating: 0, count: fullW * fullW)
+            for y in 0..<fullW {
+                for x in 0..<fullW {
+                    out[y * fullW + x] = Float(f(Double(x - cx), Double(y - cy)))
+                }
+            }
+            return out
+        }
+        let mpp = 50.0
+        // Sharp conical peak: 1500 m summit dropping 15 m per pixel (~16.7° slope all around).
+        let peak = TerrainOpenness.computeGrid(padded: grid { dx, dy in max(100, 1500 - hypot(dx, dy) * 15) }, pad: pad, metersPerPixel: mpp, maxRadius: 36)
+        // Flat-topped panoramic mountaintop (250 m wide meadow at 1500 m dropping steeply around it).
+        let plateauPeak = TerrainOpenness.computeGrid(padded: grid { dx, dy in max(100, 1500 - max(0, hypot(dx, dy) - 5) * 16) }, pad: pad, metersPerPixel: mpp, maxRadius: 36)
+        // Gentle hilltop: 400 m dropping 2.5 m per pixel (~2.9° all around).
+        let hill = TerrainOpenness.computeGrid(padded: grid { dx, dy in max(100, 400 - hypot(dx, dy) * 2.5) }, pad: pad, metersPerPixel: mpp, maxRadius: 36)
+        // Flat plain at 120 m.
+        let plain = TerrainOpenness.computeGrid(padded: grid { _, _ in 120 }, pad: pad, metersPerPixel: mpp, maxRadius: 36)
+        // Steep constant mountainside (half blocked uphill, half open downhill): must NOT look like a 360° peak.
+        let slope = TerrainOpenness.computeGrid(padded: grid { dx, _ in 1000 + dx * 12 }, pad: pad, metersPerPixel: mpp, maxRadius: 36)
+        // Deep bowl/valley: 500 m bottom rising 15 m per pixel all around.
+        let valley = TerrainOpenness.computeGrid(padded: grid { dx, dy in 500 + hypot(dx, dy) * 15 }, pad: pad, metersPerPixel: mpp, maxRadius: 36)
+        // Flat ocean at 0 m -> transparent (-1).
+        let sea = TerrainOpenness.computeGrid(padded: grid { _, _ in 0 }, pad: pad, metersPerPixel: mpp, maxRadius: 36)
+
+        let midIdx = (OpennessTile.intervals / 2) * OpennessTile.side + (OpennessTile.intervals / 2)
+        let (sPeak, sPlateau, sHill, sPlain, sSlope, sValley, sSea) = (peak.scores[midIdx], plateauPeak.scores[midIdx], hill.scores[midIdx], plain.scores[midIdx], slope.scores[midIdx], valley.scores[midIdx], sea.scores[midIdx])
+        print(String(format: "terrain openness: valley %.2f, slope %.2f, plain %.2f, hill %.2f, plateauPeak %.2f, peak %.2f, sea %.1f", sValley, sSlope, sPlain, sHill, sPlateau, sPeak, sSea))
+        check(sValley < 0.05, "valley should be sunken (~0), got \(sValley)")
+        check(sSlope < 0.15, "half-blocked slope should not score high, got \(sSlope)")
+        check(abs(sPlain - 0.18) < 0.05, "flat plain ~0.18, got \(sPlain)")
+        check(sHill > 0.42 && sHill < 0.72, "gentle hill should be yellow (~0.5), got \(sHill)")
+        check(sPlateau > 0.80, "flat-topped panoramic summit should be orange-red (>0.8), got \(sPlateau)")
+        check(sPeak > 0.90, "360° peak should be red (>0.9), got \(sPeak)")
+        check(sSea < 0, "flat ocean should be transparent (-1), got \(sSea)")
+
+        // Tile boundary continuity: a ridge crossing the vertical border between tile X and X+1 must match bit-for-bit.
+        func ridgeWorld(_ wx: Int, _ wy: Int) -> Float {
+            Float(max(200.0, 1400.0 - abs(Double(wx) - 256.0 - Double(wy - 128) * 0.4) * 12.0))
+        }
+        func samplePadded(tileX0: Int) -> [Float] {
+            var out = [Float](repeating: 0, count: fullW * fullW)
+            for fy in 0..<fullW {
+                for fx in 0..<fullW {
+                    out[fy * fullW + fx] = ridgeWorld(tileX0 + fx - pad, fy - pad)
+                }
+            }
+            return out
+        }
+        let leftTile = TerrainOpenness.computeGrid(padded: samplePadded(tileX0: 0), pad: pad, metersPerPixel: mpp, maxRadius: 36, tileZ: 12, tileY: 1450)
+        let rightTile = TerrainOpenness.computeGrid(padded: samplePadded(tileX0: 256), pad: pad, metersPerPixel: mpp, maxRadius: 36, tileZ: 12, tileY: 1450)
+        var maxSeamDiff: Float = 0
+        for oy in 0..<OpennessTile.side {
+            let l = leftTile.scores[oy * OpennessTile.side + OpennessTile.intervals]
+            let r = rightTile.scores[oy * OpennessTile.side + 0]
+            maxSeamDiff = max(maxSeamDiff, abs(l - r))
+        }
+        print(String(format: "terrain tile boundary max seam diff: %.6f", maxSeamDiff))
+        check(maxSeamDiff < 1e-6, "vertical tile boundary must be seamless, got diff \(maxSeamDiff)")
+
+        // FastPNG round-trip check via ImageIO + timing check.
+        var pixels = [UInt32](repeating: 0, count: 256 * 256)
+        for i in 0..<pixels.count {
+            let r = UInt32(i & 0xFF), g = UInt32((i >> 8) & 0xFF), b: UInt32 = 173, a: UInt32 = (i % 7 == 0) ? 0 : 255
+            pixels[i] = r | (g << 8) | (b << 16) | (a << 24)
+        }
+        let t0 = Date()
+        let png = FastPNG.encode(rgba: pixels, width: 256, height: 256)
+        let pngMs = Date().timeIntervalSince(t0) * 1000
+        let decodedOK: Bool = {
+            guard let src = CGImageSourceCreateWithData(png as CFData, nil),
+                  let img = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  img.width == 256, img.height == 256 else { return false }
+            var out = [UInt8](repeating: 0, count: 256 * 256 * 4)
+            let ok = out.withUnsafeMutableBytes { buf -> Bool in
+                guard let ctx = CGContext(data: buf.baseAddress, width: 256, height: 256, bitsPerComponent: 8, bytesPerRow: 256 * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) else { return false }
+                ctx.draw(img, in: CGRect(x: 0, y: 0, width: 256, height: 256))
+                return true
+            }
+            guard ok else { return false }
+            for i in [0, 1, 255, 1025, 65535] {
+                let p = pixels[i]
+                let a = UInt8((p >> 24) & 0xFF)
+                let er = a == 0 ? 0 : UInt8(p & 0xFF)
+                let eg = a == 0 ? 0 : UInt8((p >> 8) & 0xFF)
+                let eb = a == 0 ? 0 : UInt8((p >> 16) & 0xFF)
+                if out[i * 4] != er || out[i * 4 + 1] != eg || out[i * 4 + 2] != eb || out[i * 4 + 3] != a { return false }
+            }
+            return true
+        }()
+        print(String(format: "FastPNG 256x256: %d bytes in %.2f ms (valid=%@)", png.count, pngMs, decodedOK ? "true" : "false"))
+        check(decodedOK, "FastPNG round-trip decode")
     }
 
     print(failures == 0 ? "selftest OK" : "selftest: \(failures) failures")

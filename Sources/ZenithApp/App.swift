@@ -99,13 +99,19 @@ enum DevHooks {
         }
         if let d = env["ZENITH_DATE"] {
             let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"; f.timeZone = m.tz
-            if let date = f.date(from: d + " 12:00") { m.date = date }
+            if let date = f.date(from: d + " 12:00") { m.date = date; m.setSkyRate(0) }
         }
         if let t = env["ZENITH_SKYTIME"] {
             let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"; f.timeZone = m.tz
             let day = Fmt.day(m.date, m.tz, "yyyy-MM-dd")
-            if let d = f.date(from: day + " " + t) { m.skyTime = d }
+            if let d = f.date(from: day + " " + t) { m.setSkyTime(d, syncDate: false); m.setSkyRate(0) }
         }
+        if let r = env["ZENITH_RATE"].flatMap(Double.init) { m.setSkyRate(r) }
+        if let g = env["ZENITH_GRIDS"] {
+            m.state.sky.grid = g.contains("altaz") || g == "both"
+            m.state.sky.equatorial = g.contains("eq") || g == "both"
+        }
+        if env["ZENITH_BENCH"] != nil { m.setSkyRate(0) }
         if let q = env["ZENITH_TARGET"], let t = m.catalog.search(q).first { m.target = t }
         if let s = env["ZENITH_SECTION"].flatMap(Section.init(rawValue:)) { m.section = s }
         if env["ZENITH_LOOK"] != nil, let t = m.target { m.showInSky(t) }
