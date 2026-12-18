@@ -1,5 +1,7 @@
 # Zenith
 
+**Stato:** Beta · fa parte di [Selfmade Utilities](https://github.com/bennhouse)
+
 Pianificatore per la fotografia di paesaggio e di astrofotografia. macOS 15+, SwiftUI, nessuna dipendenza esterna.
 
 ![Pianifica](docs/1-pianifica.png)
